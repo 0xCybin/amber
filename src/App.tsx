@@ -57,6 +57,14 @@ function fmtPrecise(s: number): string {
 
 type HistEntry = { title: string; url: string; dir: string; when: number; label: string };
 
+type QItem = {
+  id: string;
+  title: string;
+  url: string;
+  status: "queued" | "active" | "done" | "failed";
+  pct: number;
+};
+
 function relTime(t: number): string {
   const s = Math.floor((Date.now() - t) / 1000);
   if (s < 60) return "just now";
@@ -94,6 +102,12 @@ function App() {
   const [engineMsg, setEngineMsg] = useState("");
   const [history, setHistory] = useState<HistEntry[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchText, setBatchText] = useState("");
+  const [batchFormat, setBatchFormat] = useState("best");
+  const [queue, setQueue] = useState<QItem[]>([]);
+  const [building, setBuilding] = useState(false);
+  const [running, setRunning] = useState(false);
 
   const jobRef = useRef<string>("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -102,6 +116,11 @@ function App() {
   useEffect(() => {
     const un = listen<Progress>("download-progress", (e) => {
       if (e.payload.id === jobRef.current) setProgress(e.payload);
+      setQueue((prev) =>
+        prev.some((q) => q.id === e.payload.id)
+          ? prev.map((q) => (q.id === e.payload.id ? { ...q, pct: e.payload.percent } : q))
+          : prev,
+      );
     });
     return () => {
       un.then((f) => f());
@@ -308,6 +327,67 @@ function App() {
     localStorage.removeItem("amber.history");
   }
 
+  async function buildQueue() {
+    const lines = batchText
+      .split("\n")
+      .map((s) => s.trim())
+      .filter((s) => /^https?:\/\//i.test(s));
+    if (!lines.length) return;
+    setBuilding(true);
+    setError("");
+    const items: QItem[] = [];
+    for (const line of lines) {
+      try {
+        const entries = await invoke<{ title: string; url: string }[]>("expand_playlist", {
+          url: line,
+        });
+        for (const e of entries)
+          items.push({
+            id: crypto.randomUUID(),
+            title: e.title,
+            url: e.url,
+            status: "queued",
+            pct: 0,
+          });
+      } catch {
+        /* skip links that fail to resolve */
+      }
+    }
+    setQueue(items);
+    setBuilding(false);
+    if (!items.length) setError("No videos found in those links.");
+  }
+
+  async function runQueue() {
+    setRunning(true);
+    for (const item of queue) {
+      setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: "active" } : q)));
+      try {
+        await invoke("download", {
+          url: item.url,
+          format: batchFormat,
+          outDir: "",
+          clip: null,
+          filename: null,
+          export: "video",
+          reframeStyle: null,
+          aspect: null,
+          mute: false,
+          subs: false,
+          transcript: false,
+          thumbnail: false,
+          id: item.id,
+        });
+        setQueue((prev) =>
+          prev.map((q) => (q.id === item.id ? { ...q, status: "done", pct: 100 } : q)),
+        );
+      } catch {
+        setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: "failed" } : q)));
+      }
+    }
+    setRunning(false);
+  }
+
   function switchMode(m: "full" | "clip") {
     setMode(m);
     resetOutcome();
@@ -386,12 +466,63 @@ function App() {
         <div className="brand-text">
           <span className="wordmark">amber</span>
         </div>
-        <button className="history-btn" onClick={() => setShowHistory(true)}>
-          History
-        </button>
+        <div className="header-actions">
+          <button className="history-btn" onClick={() => setBatchMode((b) => !b)}>
+            {batchMode ? "Single" : "Batch"}
+          </button>
+          <button className="history-btn" onClick={() => setShowHistory(true)}>
+            History
+          </button>
+        </div>
       </header>
 
       <main className="stage">
+        {batchMode ? (
+          <section className="batch panel">
+            <textarea
+              className="input batch-input"
+              placeholder="Paste video links or a playlist link, one per line"
+              value={batchText}
+              spellCheck={false}
+              onChange={(e) => setBatchText(e.currentTarget.value)}
+            />
+            <div className="batch-row">
+              <div className="q-grid batch-quality">
+                {VIDEO_PRESETS.map((p) => (
+                  <button
+                    key={p.key}
+                    className={`chip ${batchFormat === p.key ? "on" : ""}`}
+                    onClick={() => setBatchFormat(p.key)}
+                  >
+                    <span className="chip-label">{p.label}</span>
+                    <span className="chip-sub">{p.sub}</span>
+                  </button>
+                ))}
+              </div>
+              <button className="btn-ghost" onClick={buildQueue} disabled={building}>
+                {building ? "Building…" : "Build queue"}
+              </button>
+            </div>
+            {queue.length > 0 && (
+              <div className="queue">
+                {queue.map((q) => (
+                  <div className="q-row" key={q.id}>
+                    <span className="q-title" title={q.title}>
+                      {q.title}
+                    </span>
+                    <span className={`q-status ${q.status}`}>
+                      {q.status === "active" ? `${q.pct.toFixed(0)}%` : q.status}
+                    </span>
+                  </div>
+                ))}
+                <button className="btn run-queue" onClick={runQueue} disabled={running}>
+                  {running ? "Downloading…" : `Download all (${queue.length})`}
+                </button>
+              </div>
+            )}
+          </section>
+        ) : (
+          <>
         <section className="urlbar panel">
           <input
             className="input url-input"
@@ -657,6 +788,8 @@ function App() {
               </>
             )}
           </section>
+        )}
+          </>
         )}
       </main>
 

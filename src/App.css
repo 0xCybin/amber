@@ -307,8 +307,12 @@
 }
 
 /* ---- History ---- */
-.history-btn {
+.header-actions {
   margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+}
+.history-btn {
   font: inherit;
   font-size: 0.8rem;
   font-weight: 600;
@@ -400,6 +404,72 @@
   flex-shrink: 0;
 }
 .clear-hist {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+}
+
+/* ---- Batch ---- */
+.batch {
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.batch-input {
+  width: 100%;
+  min-height: 130px;
+  resize: vertical;
+  font-family: var(--font-ui);
+  line-height: 1.5;
+  user-select: text;
+}
+.batch-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+.batch-quality {
+  flex: 1;
+}
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.q-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  background: rgba(18, 13, 8, 0.4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.q-title {
+  color: var(--text);
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.q-status {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+.q-status.active {
+  color: var(--amber-bright);
+}
+.q-status.done {
+  color: var(--ok);
+}
+.q-status.failed {
+  color: var(--danger);
+}
+.run-queue {
   align-self: flex-start;
   margin-top: 0.5rem;
 }

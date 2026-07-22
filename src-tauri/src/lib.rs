@@ -172,6 +172,63 @@ async fn preview_url(app: AppHandle, url: String) -> Result<String, String> {
         .ok_or_else(|| "no preview stream available".to_string())
 }
 
+#[derive(Serialize)]
+struct QueueItem {
+    title: String,
+    url: String,
+}
+
+/// Expand a link (single video OR a playlist/channel) into a flat list of videos.
+#[tauri::command]
+async fn expand_playlist(app: AppHandle, url: String) -> Result<Vec<QueueItem>, String> {
+    let out = app
+        .shell()
+        .sidecar("yt-dlp")
+        .map_err(|e| e.to_string())?
+        .args([
+            "--flat-playlist",
+            "--print",
+            "%(title)s\t%(webpage_url,url)s",
+            "--no-warnings",
+            "--color",
+            "never",
+            url.as_str(),
+        ])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !out.status.success() {
+        return Err(clean_err(String::from_utf8_lossy(&out.stderr).as_ref()));
+    }
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    let items: Vec<QueueItem> = text
+        .lines()
+        .filter_map(|l| {
+            let (t, u) = l.split_once('\t')?;
+            let u = u.trim();
+            if !u.starts_with("http") {
+                return None;
+            }
+            let title = if t.trim().is_empty() || t.trim() == "NA" {
+                u.to_string()
+            } else {
+                t.trim().to_string()
+            };
+            Some(QueueItem {
+                title,
+                url: u.to_string(),
+            })
+        })
+        .collect();
+
+    if items.is_empty() {
+        return Err("No videos found at that link".to_string());
+    }
+    Ok(items)
+}
+
 #[tauri::command]
 async fn fetch_info(app: AppHandle, url: String) -> Result<MediaInfo, String> {
     let out = app
@@ -555,7 +612,8 @@ pub fn run() {
             download,
             preview_url,
             open_folder,
-            update_engine
+            update_engine,
+            expand_playlist
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
