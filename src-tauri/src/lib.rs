@@ -520,6 +520,30 @@ fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Self-update the yt-dlp engine (works when installed to a writable location).
+#[tauri::command]
+async fn update_engine(app: AppHandle) -> Result<String, String> {
+    let out = app
+        .shell()
+        .sidecar("yt-dlp")
+        .map_err(|e| e.to_string())?
+        .args(["-U"])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("Engine checked")
+            .trim()
+            .to_string())
+    } else {
+        Err(clean_err(String::from_utf8_lossy(&out.stderr).as_ref()))
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -530,7 +554,8 @@ pub fn run() {
             fetch_info,
             download,
             preview_url,
-            open_folder
+            open_folder,
+            update_engine
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

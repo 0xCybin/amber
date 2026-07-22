@@ -81,6 +81,7 @@ function App() {
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [savedDir, setSavedDir] = useState("");
+  const [engineMsg, setEngineMsg] = useState("");
 
   const jobRef = useRef<string>("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -108,6 +109,15 @@ function App() {
     fill();
     window.addEventListener("focus", fill);
     return () => window.removeEventListener("focus", fill);
+  }, []);
+
+  // Quietly self-heal the engine once a day (yt-dlp changes often to keep up with sites).
+  useEffect(() => {
+    const last = Number(localStorage.getItem("amber.engineCheck") || 0);
+    if (Date.now() - last > 86400000) {
+      localStorage.setItem("amber.engineCheck", String(Date.now()));
+      invoke("update_engine").catch(() => {});
+    }
   }, []);
 
   const clipAvailable = !!info && info.duration > 0 && !info.is_live;
@@ -237,6 +247,16 @@ function App() {
     } catch (e) {
       setError("Could not open folder: " + String(e));
     }
+  }
+
+  async function updateEngine() {
+    setEngineMsg("Checking…");
+    try {
+      setEngineMsg(await invoke<string>("update_engine"));
+    } catch {
+      setEngineMsg("Update failed");
+    }
+    setTimeout(() => setEngineMsg(""), 6000);
   }
 
   function switchMode(m: "full" | "clip") {
@@ -588,8 +608,13 @@ function App() {
         )}
       </main>
 
-      <footer className="foot hint">
-        Amber by Cybin · for content you own, Creative Commons, and personal offline use
+      <footer className="foot">
+        <span className="hint">
+          Amber by Cybin · for content you own, Creative Commons, and personal offline use
+        </span>
+        <button className="engine-btn" onClick={updateEngine}>
+          {engineMsg || "Update engine"}
+        </button>
       </footer>
     </div>
   );

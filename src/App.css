@@ -280,10 +280,30 @@
 
 /* ---- Footer ---- */
 .foot {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   padding: 0.7rem 1rem;
   border-top: 1px solid var(--border-soft);
   font-size: 0.74rem;
+}
+.engine-btn {
+  font: inherit;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 0.25rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color var(--fast), border-color var(--fast);
+}
+.engine-btn:hover {
+  color: var(--cream);
+  border-color: var(--amber-deep);
 }
 
 /* ---- Clip timeline ---- */
