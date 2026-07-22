@@ -1,0 +1,445 @@
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_shell::process::CommandEvent;
+use tauri_plugin_shell::ShellExt;
+
+/// Trimmed media info we hand to the UI. We don't expose raw yt-dlp formats;
+/// the UI offers clean quality presets instead.
+#[derive(Serialize)]
+struct MediaInfo {
+    title: String,
+    uploader: String,
+    duration: f64, // seconds; 0 if unknown / live
+    thumbnail: String,
+    webpage_url: String,
+    platform: String,
+    is_live: bool,
+}
+
+/// Progress event streamed to the UI during a download.
+#[derive(Serialize, Clone)]
+struct Progress {
+    id: String,
+    percent: f64,
+    speed: String,
+    eta: String,
+}
+
+/// Pull the most meaningful line out of yt-dlp's stderr for a clean UI message.
+fn clean_err(stderr: &str) -> String {
+    for line in stderr.lines().rev() {
+        let l = line.trim();
+        if l.contains("ERROR:") {
+            return l.split("ERROR:").last().unwrap_or(l).trim().to_string();
+        }
+    }
+    stderr
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("yt-dlp failed")
+        .trim()
+        .to_string()
+}
+
+/// Make a user-supplied file name safe for a Windows path and safe to drop into a
+/// yt-dlp output template (escape `%` so it isn't read as a template field).
+fn sanitize_name(s: &str) -> String {
+    let bad = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+    let mut out: String = s
+        .chars()
+        .filter(|c| !bad.contains(c) && !c.is_control())
+        .collect();
+    out = out.trim().trim_end_matches('.').trim().to_string();
+    if out.chars().count() > 120 {
+        out = out.chars().take(120).collect();
+    }
+    out = out.replace('%', "%%");
+    if out.trim().is_empty() {
+        out = "amber".to_string();
+    }
+    out
+}
+
+/// Locate a bundled ffmpeg next to the app binary (production), else fall back to
+/// `ffmpeg` on PATH (dev / when not bundled).
+fn resolve_ffmpeg() -> String {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ["ffmpeg.exe", "ffmpeg-x86_64-pc-windows-msvc.exe", "ffmpeg"] {
+                let p = dir.join(name);
+                if p.exists() {
+                    return p.to_string_lossy().to_string();
+                }
+            }
+        }
+    }
+    "ffmpeg".to_string()
+}
+
+/// Run ffmpeg for post-processing (reframe / gif). Blocking.
+fn run_ffmpeg(bin: &str, args: &[String]) -> Result<(), String> {
+    let out = std::process::Command::new(bin)
+        .args(args)
+        .output()
+        .map_err(|e| format!("ffmpeg not available: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        Err(format!(
+            "processing failed: {}",
+            stderr
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("ffmpeg error")
+                .trim()
+        ))
+    }
+}
+
+/// Resolve a small, directly-seekable stream URL for scrubbing preview.
+#[tauri::command]
+async fn preview_url(app: AppHandle, url: String) -> Result<String, String> {
+    let out = app
+        .shell()
+        .sidecar("yt-dlp")
+        .map_err(|e| e.to_string())?
+        .args([
+            "-f",
+            "18/b[acodec!=none][vcodec!=none][protocol^=http][height<=480]/bv*[protocol^=http][ext=mp4][height<=480]/bv*[protocol^=http][height<=480]",
+            "-g",
+            "--no-playlist",
+            "--no-warnings",
+            "--color",
+            "never",
+            url.as_str(),
+        ])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !out.status.success() {
+        return Err(clean_err(String::from_utf8_lossy(&out.stderr).as_ref()));
+    }
+
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find(|l| l.starts_with("http"))
+        .map(|l| l.trim().to_string())
+        .ok_or_else(|| "no preview stream available".to_string())
+}
+
+#[tauri::command]
+async fn fetch_info(app: AppHandle, url: String) -> Result<MediaInfo, String> {
+    let out = app
+        .shell()
+        .sidecar("yt-dlp")
+        .map_err(|e| e.to_string())?
+        .args([
+            "-J",
+            "--no-playlist",
+            "--no-warnings",
+            "--color",
+            "never",
+            url.as_str(),
+        ])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !out.status.success() {
+        return Err(clean_err(String::from_utf8_lossy(&out.stderr).as_ref()));
+    }
+
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|_| "Could not read video info".to_string())?;
+
+    Ok(MediaInfo {
+        title: v["title"].as_str().unwrap_or("Untitled").to_string(),
+        uploader: v["uploader"]
+            .as_str()
+            .or_else(|| v["channel"].as_str())
+            .or_else(|| v["uploader_id"].as_str())
+            .unwrap_or("")
+            .to_string(),
+        duration: v["duration"].as_f64().unwrap_or(0.0),
+        thumbnail: v["thumbnail"].as_str().unwrap_or("").to_string(),
+        webpage_url: v["webpage_url"].as_str().unwrap_or(&url).to_string(),
+        platform: v["extractor_key"]
+            .as_str()
+            .or_else(|| v["extractor"].as_str())
+            .unwrap_or("")
+            .to_string(),
+        is_live: v["is_live"].as_bool().unwrap_or(false),
+    })
+}
+
+fn parse_progress(line: &str, id: &str) -> Option<Progress> {
+    let line = line.trim();
+    let rest = line.strip_prefix("[AMBERPCT]")?;
+    let (pct, rest) = rest.split_once("[SPD]")?;
+    let (spd, eta) = rest.split_once("[ETA]")?;
+    let percent = pct.trim().trim_end_matches('%').trim().parse::<f64>().ok()?;
+    Some(Progress {
+        id: id.to_string(),
+        percent,
+        speed: spd.trim().to_string(),
+        eta: eta.trim().to_string(),
+    })
+}
+
+#[tauri::command]
+async fn download(
+    app: AppHandle,
+    url: String,
+    format: String,
+    out_dir: String,
+    clip: Option<[f64; 2]>,
+    filename: Option<String>,
+    export: String,
+    reframe_style: Option<String>,
+    id: String,
+) -> Result<String, String> {
+    // Resolve output folder (default: <Downloads>/Amber).
+    let base = if out_dir.trim().is_empty() {
+        app.path()
+            .download_dir()
+            .map_err(|e| e.to_string())?
+            .join("Amber")
+    } else {
+        std::path::PathBuf::from(out_dir)
+    };
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+
+    let ffmpeg = resolve_ffmpeg();
+    let mut args: Vec<String> = Vec::new();
+
+    match format.as_str() {
+        "audio-mp3" => {
+            for a in ["-x", "--audio-format", "mp3", "--audio-quality", "0"] {
+                args.push(a.into());
+            }
+        }
+        "audio-m4a" => {
+            for a in ["-x", "--audio-format", "m4a"] {
+                args.push(a.into());
+            }
+        }
+        "best" => {
+            for a in ["-f", "bv*+ba/b", "--merge-output-format", "mp4"] {
+                args.push(a.into());
+            }
+        }
+        h => {
+            args.push("-f".into());
+            args.push(format!("bv*[height<={h}]+ba/b[height<={h}]"));
+            args.push("--merge-output-format".into());
+            args.push("mp4".into());
+        }
+    }
+
+    if let Some([start, end]) = clip {
+        args.push("--download-sections".into());
+        args.push(format!("*{start}-{end}"));
+        args.push("--force-keyframes-at-cuts".into());
+    }
+
+    // Point yt-dlp at the bundled ffmpeg (for merging / clip cuts) when present.
+    if ffmpeg != "ffmpeg" {
+        if let Some(dir) = std::path::Path::new(&ffmpeg).parent() {
+            args.push("--ffmpeg-location".into());
+            args.push(dir.to_string_lossy().to_string());
+        }
+    }
+
+    let post = export == "vertical" || export == "gif";
+    let base_str = base
+        .to_string_lossy()
+        .trim_end_matches(['/', '\\'])
+        .to_string();
+
+    // Concrete output name (post-processing needs a real name, not a template).
+    let name = match &filename {
+        Some(f) if !f.trim().is_empty() => sanitize_name(f),
+        _ if post => format!("amber_{}", id.replace('-', "").chars().take(8).collect::<String>()),
+        _ => "%(title).120s [%(id)s]".to_string(),
+    };
+
+    // For post-processing, download to a temp file then ffmpeg to the final name.
+    let out_tmpl = if post {
+        format!("{}/.amber_src_{}.%(ext)s", base_str, id)
+    } else {
+        format!("{}/{}.%(ext)s", base_str, name)
+    };
+    for a in [
+        "-o",
+        &out_tmpl,
+        "--no-playlist",
+        "--newline",
+        "--color",
+        "never",
+        "--progress-template",
+        "download:[AMBERPCT]%(progress._percent_str)s[SPD]%(progress._speed_str)s[ETA]%(progress._eta_str)s",
+    ] {
+        args.push(a.into());
+    }
+    args.push(url);
+
+    let (mut rx, _child) = app
+        .shell()
+        .sidecar("yt-dlp")
+        .map_err(|e| e.to_string())?
+        .args(args)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+
+    let mut err_acc = String::new();
+    let mut code: Option<i32> = None;
+
+    while let Some(event) = rx.recv().await {
+        match event {
+            CommandEvent::Stdout(bytes) => {
+                let line = String::from_utf8_lossy(&bytes);
+                if let Some(p) = parse_progress(&line, &id) {
+                    let _ = app.emit("download-progress", p);
+                }
+            }
+            CommandEvent::Stderr(bytes) => {
+                let line = String::from_utf8_lossy(&bytes);
+                err_acc.push_str(&line);
+                err_acc.push('\n');
+            }
+            CommandEvent::Terminated(payload) => {
+                code = payload.code;
+            }
+            _ => {}
+        }
+    }
+
+    if code != Some(0) {
+        return Err(clean_err(&err_acc));
+    }
+
+    if !post {
+        return Ok(base_str);
+    }
+
+    // Locate the temp source file (extension can vary), then transform it.
+    let prefix = format!(".amber_src_{}", id);
+    let src = std::fs::read_dir(&base)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with(&prefix))
+                .unwrap_or(false)
+        })
+        .ok_or_else(|| "downloaded file not found for processing".to_string())?;
+
+    let _ = app.emit(
+        "download-progress",
+        Progress {
+            id: id.clone(),
+            percent: 100.0,
+            speed: "processing".into(),
+            eta: String::new(),
+        },
+    );
+
+    let final_ext = if export == "gif" { "gif" } else { "mp4" };
+    let final_path = format!("{}/{}.{}", base_str, name, final_ext);
+    let src_str = src.to_string_lossy().to_string();
+
+    let ff_args: Vec<String> = if export == "gif" {
+        vec![
+            "-i".into(),
+            src_str,
+            "-vf".into(),
+            "fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer".into(),
+            "-y".into(),
+            final_path,
+        ]
+    } else if reframe_style.as_deref() == Some("blur") {
+        vec![
+            "-i".into(),
+            src_str,
+            "-filter_complex".into(),
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=20[bg];[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]".into(),
+            "-map".into(),
+            "[v]".into(),
+            "-map".into(),
+            "0:a?".into(),
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "veryfast".into(),
+            "-crf".into(),
+            "20".into(),
+            "-c:a".into(),
+            "aac".into(),
+            "-movflags".into(),
+            "+faststart".into(),
+            "-y".into(),
+            final_path,
+        ]
+    } else {
+        vec![
+            "-i".into(),
+            src_str,
+            "-vf".into(),
+            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1".into(),
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "veryfast".into(),
+            "-crf".into(),
+            "20".into(),
+            "-c:a".into(),
+            "aac".into(),
+            "-movflags".into(),
+            "+faststart".into(),
+            "-y".into(),
+            final_path,
+        ]
+    };
+
+    let ff_res = run_ffmpeg(&ffmpeg, &ff_args);
+    let _ = std::fs::remove_file(&src);
+    ff_res?;
+
+    Ok(base_str)
+}
+
+/// Open a folder in the OS file manager.
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = std::process::Command::new("explorer");
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "linux")]
+    let mut cmd = std::process::Command::new("xdg-open");
+
+    // explorer.exe returns a non-zero exit code even on success, so just spawn.
+    cmd.arg(&path).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![
+            fetch_info,
+            download,
+            preview_url,
+            open_folder
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

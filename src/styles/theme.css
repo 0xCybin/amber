@@ -1,0 +1,135 @@
+/* ============================================================
+   Amber — Cybin design system
+   Warm dark chrome so the amber glows. Palette pulled from the
+   moth-in-amber mark: honey core, deep resin edge, cream light.
+   ============================================================ */
+
+:root {
+  /* --- Amber core (from the logo) --- */
+  --amber: #f3a83c;         /* honey core */
+  --amber-bright: #ffc463;  /* glow / hover */
+  --amber-deep: #7a3e0a;    /* resin edge */
+  --amber-ink: #1a1206;     /* moth silhouette */
+  --cream: #fff3d6;         /* the highlight streak */
+
+  /* --- Warm dark surfaces --- */
+  --bg: #17110b;            /* app base, near-black warm */
+  --bg-grad-a: #1c1510;
+  --bg-grad-b: #120d08;
+  --surface: #211812;       /* panels */
+  --surface-2: #2b2018;     /* raised panels */
+  --glass: rgba(43, 32, 24, 0.55);  /* translucent amber-tinted glass */
+  --border: #3a2a1c;
+  --border-soft: rgba(243, 168, 60, 0.14);
+
+  /* --- Text --- */
+  --text: #f5e9d6;          /* warm off-white */
+  --text-dim: #cdb99c;      /* secondary */
+  --text-muted: #8f7d64;    /* tertiary / hints */
+
+  /* --- State --- */
+  --ok: #b7c46a;            /* honey-green, "done" */
+  --danger: #e07a4a;        /* warm rust, errors */
+
+  /* --- Glow --- */
+  --glow-amber: 0 0 24px rgba(243, 168, 60, 0.35);
+  --glow-amber-soft: 0 0 12px rgba(243, 168, 60, 0.20);
+
+  /* --- Shape --- */
+  --r-sm: 8px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+
+  /* --- Type --- */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-ui: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* --- Motion --- */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fast: 140ms;
+  --med: 260ms;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  color: var(--text);
+  background:
+    radial-gradient(1200px 700px at 50% -20%, rgba(243, 168, 60, 0.10), transparent 60%),
+    linear-gradient(160deg, var(--bg-grad-a), var(--bg-grad-b));
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden; /* app shell owns its own scroll regions */
+  user-select: none;
+}
+
+/* Inputs should feel warm, not default-blue */
+::selection { background: rgba(243, 168, 60, 0.30); color: var(--cream); }
+
+/* Scrollbars, warm + slim */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: var(--r-pill);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--amber-deep); }
+
+/* ---- Reusable primitives ---- */
+
+.panel {
+  background: var(--glass);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-lg);
+  backdrop-filter: blur(14px) saturate(1.1);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 243, 214, 0.04);
+}
+
+.btn {
+  font: inherit;
+  font-weight: 600;
+  color: var(--amber-ink);
+  background: linear-gradient(180deg, var(--amber-bright), var(--amber));
+  border: none;
+  border-radius: var(--r-pill);
+  padding: 0.7rem 1.4rem;
+  cursor: pointer;
+  transition: transform var(--fast) var(--ease), box-shadow var(--med) var(--ease), filter var(--fast) var(--ease);
+  box-shadow: var(--glow-amber-soft);
+}
+.btn:hover { filter: brightness(1.05); box-shadow: var(--glow-amber); transform: translateY(-1px); }
+.btn:active { transform: translateY(0); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.4); box-shadow: none; }
+
+.btn-ghost {
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+.btn-ghost:hover { color: var(--cream); border-color: var(--amber-deep); filter: none; box-shadow: none; }
+
+.input {
+  font: inherit;
+  color: var(--text);
+  background: rgba(18, 13, 8, 0.6);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.85rem 1rem;
+  outline: none;
+  transition: border-color var(--fast) var(--ease), box-shadow var(--med) var(--ease);
+}
+.input::placeholder { color: var(--text-muted); }
+.input:focus { border-color: var(--amber); box-shadow: var(--glow-amber-soft); }
+
+.hint { color: var(--text-muted); font-size: 0.82rem; }
