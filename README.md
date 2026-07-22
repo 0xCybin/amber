@@ -2,7 +2,7 @@
 
 **Save any video, or just the ten seconds worth keeping.** A small, honest tool by [Cybin](https://github.com/0xCybin) that grabs videos and clips from YouTube, TikTok, Instagram, X, Reddit, Twitch and more, right on your own machine. No ads, no pop-ups, no "download" button that installs something else. Paste a link, pick what you want, done.
 
-![amber](docs/amber-hero.png)
+![amber](docs/amber-app.png)
 
 You know the sketchy video download sites. Ten fake download buttons, a fake virus warning, a popup that installs a browser you never asked for, and half the time it does not even work. They are like that for a reason: they run the download on their own server and pay for the bandwidth with ads and worse. amber does not. It runs on your computer, pulls straight from the source, and has nothing to sell you.
 
@@ -15,6 +15,8 @@ You know the sketchy video download sites. Ten fake download buttons, a fake vir
 - **Name the file** whatever you want before you save it.
 
 Everything lands in a folder called `Amber` in your Downloads.
+
+![clipping in amber](docs/amber-clip.png)
 
 ## Download
 
