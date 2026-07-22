@@ -55,6 +55,16 @@ function fmtPrecise(s: number): string {
   return `${m}:${sec.toFixed(1).padStart(4, "0")}`;
 }
 
+type HistEntry = { title: string; url: string; dir: string; when: number; label: string };
+
+function relTime(t: number): string {
+  const s = Math.floor((Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
 function App() {
   const [url, setUrl] = useState("");
   const [info, setInfo] = useState<MediaInfo | null>(null);
@@ -82,6 +92,8 @@ function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [savedDir, setSavedDir] = useState("");
   const [engineMsg, setEngineMsg] = useState("");
+  const [history, setHistory] = useState<HistEntry[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
 
   const jobRef = useRef<string>("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -117,6 +129,15 @@ function App() {
     if (Date.now() - last > 86400000) {
       localStorage.setItem("amber.engineCheck", String(Date.now()));
       invoke("update_engine").catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const h = JSON.parse(localStorage.getItem("amber.history") || "[]");
+      if (Array.isArray(h)) setHistory(h);
+    } catch {
+      /* ignore */
     }
   }, []);
 
@@ -234,6 +255,21 @@ function App() {
         id,
       });
       setSavedDir(dir);
+      const fmtLabel =
+        format === "best"
+          ? "Best"
+          : format === "audio-mp3"
+            ? "MP3"
+            : format === "audio-m4a"
+              ? "M4A"
+              : `${format}p`;
+      const label =
+        exportAs === "gif"
+          ? "GIF"
+          : exportAs === "vertical"
+            ? `Reframe ${aspect}`
+            : (mode === "clip" && clipAvailable ? "Clip · " : "") + fmtLabel;
+      addToHistory({ title: info.title, url: info.webpage_url, dir, when: Date.now(), label });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -257,6 +293,19 @@ function App() {
       setEngineMsg("Update failed");
     }
     setTimeout(() => setEngineMsg(""), 6000);
+  }
+
+  function addToHistory(entry: HistEntry) {
+    setHistory((prev) => {
+      const next = [entry, ...prev].slice(0, 50);
+      localStorage.setItem("amber.history", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function clearHistory() {
+    setHistory([]);
+    localStorage.removeItem("amber.history");
   }
 
   function switchMode(m: "full" | "clip") {
@@ -337,6 +386,9 @@ function App() {
         <div className="brand-text">
           <span className="wordmark">amber</span>
         </div>
+        <button className="history-btn" onClick={() => setShowHistory(true)}>
+          History
+        </button>
       </header>
 
       <main className="stage">
@@ -616,6 +668,57 @@ function App() {
           {engineMsg || "Update engine"}
         </button>
       </footer>
+
+      {showHistory && (
+        <div className="drawer-scrim" onClick={() => setShowHistory(false)}>
+          <div className="drawer panel" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <span className="drawer-title">Recent downloads</span>
+              <button className="btn-ghost tset" onClick={() => setShowHistory(false)}>
+                Close
+              </button>
+            </div>
+            {history.length === 0 ? (
+              <p className="hint">Nothing here yet.</p>
+            ) : (
+              <div className="hist-list">
+                {history.map((h, i) => (
+                  <div className="hist-row" key={i}>
+                    <div className="hist-meta">
+                      <span className="hist-title" title={h.title}>
+                        {h.title}
+                      </span>
+                      <span className="hint">
+                        {h.label} · {relTime(h.when)}
+                      </span>
+                    </div>
+                    <div className="hist-actions">
+                      <button
+                        className="btn-ghost tset"
+                        onClick={() => invoke("open_folder", { path: h.dir })}
+                      >
+                        Open
+                      </button>
+                      <button
+                        className="btn-ghost tset"
+                        onClick={() => {
+                          setUrl(h.url);
+                          setShowHistory(false);
+                        }}
+                      >
+                        Re-grab
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <button className="btn-ghost clear-hist" onClick={clearHistory}>
+                  Clear history
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -306,6 +306,104 @@
   border-color: var(--amber-deep);
 }
 
+/* ---- History ---- */
+.history-btn {
+  margin-left: auto;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 0.35rem 0.9rem;
+  cursor: pointer;
+  transition: color var(--fast), border-color var(--fast);
+}
+.history-btn:hover {
+  color: var(--cream);
+  border-color: var(--amber-deep);
+}
+.drawer-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 20;
+  animation: fade 160ms var(--ease);
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.drawer {
+  width: min(440px, 90vw);
+  height: 100%;
+  border-radius: 0;
+  border-left: 1px solid var(--border-soft);
+  padding: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  overflow-y: auto;
+  animation: slidein 220ms var(--ease);
+}
+@keyframes slidein {
+  from { transform: translateX(30px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.drawer-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--text);
+}
+.hist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.8rem;
+  background: rgba(18, 13, 8, 0.4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.hist-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.hist-title {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 22ch;
+}
+.hist-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.clear-hist {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+}
+
 /* ---- Clip timeline ---- */
 .tl {
   display: flex;
