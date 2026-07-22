@@ -10,11 +10,13 @@ You know the sketchy video download sites. Ten fake download buttons, a fake vir
 
 - **Save a whole video** at the quality you pick, up to 4K, or just the audio as MP3 or M4A.
 - **Clip the part you want.** Scrub a real preview of the video, set your start and end down to the frame, and save only that slice instead of the whole thing.
-- **Make it a Short.** One click reframes a clip to vertical 9:16 for TikTok, Reels or YouTube Shorts, either cropped to fill or with soft blurred bars.
+- **Reframe for social.** One click turns a clip into vertical 9:16, square 1:1, or 4:5 for TikTok, Reels, Shorts or the feed, cropped to fill or with soft blurred bars. Mute it if you want.
 - **Make a GIF** out of any clip.
-- **Name the file** whatever you want before you save it.
+- **Grab the extras.** Optionally pull the subtitles, a plain transcript, or the cover thumbnail alongside the video.
+- **Do a whole playlist.** Paste a playlist or channel link (or a stack of links) and queue them all.
+- **Name the file** whatever you like, and it remembers your recent downloads.
 
-Everything lands in a folder called `Amber` in your Downloads.
+The engine keeps itself up to date so downloads keep working as sites change. Everything lands in a folder called `Amber` in your Downloads.
 
 ![clipping in amber](docs/amber-clip.png)
 
