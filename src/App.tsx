@@ -28,7 +28,7 @@ const AUDIO_PRESETS = [
 ];
 const EXPORTS = [
   { key: "video", label: "Video", sub: "normal file" },
-  { key: "vertical", label: "Vertical", sub: "9:16 Shorts" },
+  { key: "vertical", label: "Reframe", sub: "vertical, square" },
   { key: "gif", label: "GIF", sub: "looping" },
 ] as const;
 
@@ -65,6 +65,8 @@ function App() {
   const [filename, setFilename] = useState("");
   const [exportAs, setExportAs] = useState<"video" | "vertical" | "gif">("video");
   const [reframeStyle, setReframeStyle] = useState<"crop" | "blur">("crop");
+  const [aspect, setAspect] = useState<"9:16" | "1:1" | "4:5">("9:16");
+  const [mute, setMute] = useState(false);
   const [subs, setSubs] = useState(false);
   const [transcript, setTranscript] = useState(false);
   const [thumb, setThumb] = useState(false);
@@ -198,6 +200,8 @@ function App() {
         filename: filename.trim() || null,
         export: exportAs,
         reframeStyle,
+        aspect,
+        mute,
         subs,
         transcript,
         thumbnail: thumb,
@@ -236,7 +240,7 @@ function App() {
     exportAs === "gif"
       ? "Create GIF"
       : exportAs === "vertical"
-        ? "Make vertical"
+        ? "Reframe"
         : mode === "clip"
           ? "Download clip"
           : "Download";
@@ -452,19 +456,40 @@ function App() {
                     ))}
                   </div>
                   {exportAs === "vertical" && (
-                    <div className="seg reframe-seg">
-                      <button
-                        className={`seg-btn ${reframeStyle === "crop" ? "on" : ""}`}
-                        onClick={() => setReframeStyle("crop")}
-                      >
-                        Fill (crop)
-                      </button>
-                      <button
-                        className={`seg-btn ${reframeStyle === "blur" ? "on" : ""}`}
-                        onClick={() => setReframeStyle("blur")}
-                      >
-                        Blur bars
-                      </button>
+                    <div className="reframe-opts">
+                      <div className="seg reframe-seg">
+                        {(["9:16", "1:1", "4:5"] as const).map((a) => (
+                          <button
+                            key={a}
+                            className={`seg-btn ${aspect === a ? "on" : ""}`}
+                            onClick={() => setAspect(a)}
+                          >
+                            {a}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="seg">
+                        <button
+                          className={`seg-btn ${reframeStyle === "crop" ? "on" : ""}`}
+                          onClick={() => setReframeStyle("crop")}
+                        >
+                          Fill
+                        </button>
+                        <button
+                          className={`seg-btn ${reframeStyle === "blur" ? "on" : ""}`}
+                          onClick={() => setReframeStyle("blur")}
+                        >
+                          Blur
+                        </button>
+                      </div>
+                      <label className="mute-toggle">
+                        <input
+                          type="checkbox"
+                          checked={mute}
+                          onChange={(e) => setMute(e.currentTarget.checked)}
+                        />
+                        Mute
+                      </label>
                     </div>
                   )}
                 </div>

@@ -241,6 +241,8 @@ async fn download(
     filename: Option<String>,
     export: String,
     reframe_style: Option<String>,
+    aspect: Option<String>,
+    mute: bool,
     subs: bool,
     transcript: bool,
     thumbnail: bool,
@@ -441,62 +443,60 @@ async fn download(
         },
     );
 
+    let (tw, th) = match aspect.as_deref() {
+        Some("1:1") => (1080, 1080),
+        Some("4:5") => (1080, 1350),
+        _ => (1080, 1920), // 9:16
+    };
     let final_ext = if export == "gif" { "gif" } else { "mp4" };
     let final_path = format!("{}/{}.{}", base_str, name, final_ext);
     let src_str = src.to_string_lossy().to_string();
 
-    let ff_args: Vec<String> = if export == "gif" {
-        vec![
-            "-i".into(),
-            src_str,
-            "-vf".into(),
-            "fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer".into(),
-            "-y".into(),
-            final_path,
-        ]
+    let mut ff_args: Vec<String> = vec!["-i".into(), src_str];
+    if export == "gif" {
+        ff_args.push("-vf".into());
+        ff_args.push("fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer".into());
     } else if reframe_style.as_deref() == Some("blur") {
-        vec![
-            "-i".into(),
-            src_str,
-            "-filter_complex".into(),
-            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=20[bg];[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]".into(),
-            "-map".into(),
-            "[v]".into(),
-            "-map".into(),
-            "0:a?".into(),
-            "-c:v".into(),
-            "libx264".into(),
-            "-preset".into(),
-            "veryfast".into(),
-            "-crf".into(),
-            "20".into(),
-            "-c:a".into(),
-            "aac".into(),
-            "-movflags".into(),
-            "+faststart".into(),
-            "-y".into(),
-            final_path,
-        ]
+        ff_args.push("-filter_complex".into());
+        ff_args.push(format!(
+            "[0:v]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},gblur=sigma=20[bg];[0:v]scale={tw}:{th}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]"
+        ));
+        ff_args.push("-map".into());
+        ff_args.push("[v]".into());
+        if !mute {
+            ff_args.push("-map".into());
+            ff_args.push("0:a?".into());
+        }
+        for a in ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] {
+            ff_args.push(a.into());
+        }
+        if mute {
+            ff_args.push("-an".into());
+        } else {
+            ff_args.push("-c:a".into());
+            ff_args.push("aac".into());
+        }
+        ff_args.push("-movflags".into());
+        ff_args.push("+faststart".into());
     } else {
-        vec![
-            "-i".into(),
-            src_str,
-            "-vf".into(),
-            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1".into(),
-            "-c:v".into(),
-            "libx264".into(),
-            "-preset".into(),
-            "veryfast".into(),
-            "-crf".into(),
-            "20".into(),
-            "-c:a".into(),
-            "aac".into(),
-            "-movflags".into(),
-            "+faststart".into(),
-            "-y".into(),
-            final_path,
-        ]
-    };
+        ff_args.push("-vf".into());
+        ff_args.push(format!(
+            "scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1"
+        ));
+        for a in ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] {
+            ff_args.push(a.into());
+        }
+        if mute {
+            ff_args.push("-an".into());
+        } else {
+            ff_args.push("-c:a".into());
+            ff_args.push("aac".into());
+        }
+        ff_args.push("-movflags".into());
+        ff_args.push("+faststart".into());
+    }
+    ff_args.push("-y".into());
+    ff_args.push(final_path);
 
     let ff_res = run_ffmpeg(&ffmpeg, &ff_args);
     let _ = std::fs::remove_file(&src);
