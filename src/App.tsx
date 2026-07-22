@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import logo from "./assets/amber-logo.png";
 import Timeline from "./components/Timeline";
 
@@ -92,6 +93,21 @@ function App() {
     return () => {
       un.then((f) => f());
     };
+  }, []);
+
+  // Auto-fill the URL box from the clipboard on launch and when the window regains focus.
+  useEffect(() => {
+    const fill = async () => {
+      try {
+        const t = (await readText())?.trim() ?? "";
+        if (/^https?:\/\//i.test(t)) setUrl((prev) => (prev ? prev : t));
+      } catch {
+        /* clipboard unavailable */
+      }
+    };
+    fill();
+    window.addEventListener("focus", fill);
+    return () => window.removeEventListener("focus", fill);
   }, []);
 
   const clipAvailable = !!info && info.duration > 0 && !info.is_live;
@@ -284,7 +300,18 @@ function App() {
   );
 
   return (
-    <div className="app">
+    <div
+      className="app"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const data = (
+          e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain")
+        ).trim();
+        const first = data.split(/\s+/)[0];
+        if (/^https?:\/\//i.test(first)) setUrl(first);
+      }}
+    >
       <header className="topbar" data-tauri-drag-region>
         <img src={logo} className="brand-mark" alt="Amber" />
         <div className="brand-text">
