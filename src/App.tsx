@@ -65,6 +65,9 @@ function App() {
   const [filename, setFilename] = useState("");
   const [exportAs, setExportAs] = useState<"video" | "vertical" | "gif">("video");
   const [reframeStyle, setReframeStyle] = useState<"crop" | "blur">("crop");
+  const [subs, setSubs] = useState(false);
+  const [transcript, setTranscript] = useState(false);
+  const [thumb, setThumb] = useState(false);
 
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -195,6 +198,9 @@ function App() {
         filename: filename.trim() || null,
         export: exportAs,
         reframeStyle,
+        subs,
+        transcript,
+        thumbnail: thumb,
         id,
       });
       setSavedDir(dir);
@@ -464,6 +470,29 @@ function App() {
                 </div>
 
                 {qualityPicker}
+
+                {exportAs === "video" && (
+                  <div className="q-group">
+                    <span className="q-label">Extras</span>
+                    <div className="q-grid extras-grid">
+                      <button className={`chip ${subs ? "on" : ""}`} onClick={() => setSubs(!subs)}>
+                        <span className="chip-label">Subtitles</span>
+                        <span className="chip-sub">.srt</span>
+                      </button>
+                      <button
+                        className={`chip ${transcript ? "on" : ""}`}
+                        onClick={() => setTranscript(!transcript)}
+                      >
+                        <span className="chip-label">Transcript</span>
+                        <span className="chip-sub">.txt</span>
+                      </button>
+                      <button className={`chip ${thumb ? "on" : ""}`} onClick={() => setThumb(!thumb)}>
+                        <span className="chip-label">Thumbnail</span>
+                        <span className="chip-sub">image</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="filename-row">
                   <span className="q-label">Save as</span>

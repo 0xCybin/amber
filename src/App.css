@@ -523,3 +523,6 @@
 .reframe-seg {
   margin-top: 0.55rem;
 }
+.extras-grid {
+  grid-template-columns: repeat(3, 1fr);
+}

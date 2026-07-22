@@ -77,6 +77,47 @@ fn resolve_ffmpeg() -> String {
     "ffmpeg".to_string()
 }
 
+/// Strip `<...>` tags (used to clean inline timing tags from auto-captions).
+fn strip_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Turn an .srt into a plain, de-duplicated transcript.
+fn srt_to_txt(srt: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in srt.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.contains("-->") {
+            continue;
+        }
+        if l == "WEBVTT" || l.starts_with("Kind:") || l.starts_with("Language:") || l.starts_with("NOTE") {
+            continue; // vtt headers
+        }
+        if l.chars().all(|c| c.is_ascii_digit()) {
+            continue; // cue number
+        }
+        let clean = strip_tags(l);
+        if clean.is_empty() {
+            continue;
+        }
+        if out.last().map(|p| p.as_str()) == Some(clean.as_str()) {
+            continue; // rolling-caption duplicate
+        }
+        out.push(clean);
+    }
+    out.join("\n")
+}
+
 /// Run ffmpeg for post-processing (reframe / gif). Blocking.
 fn run_ffmpeg(bin: &str, args: &[String]) -> Result<(), String> {
     let out = std::process::Command::new(bin)
@@ -200,6 +241,9 @@ async fn download(
     filename: Option<String>,
     export: String,
     reframe_style: Option<String>,
+    subs: bool,
+    transcript: bool,
+    thumbnail: bool,
     id: String,
 ) -> Result<String, String> {
     // Resolve output folder (default: <Downloads>/Amber).
@@ -285,6 +329,26 @@ async fn download(
     ] {
         args.push(a.into());
     }
+
+    // Extras ride alongside a normal video/audio download (not vertical/gif).
+    if !post {
+        if thumbnail {
+            args.push("--write-thumbnail".into());
+        }
+        if subs || transcript {
+            for a in [
+                "--write-subs",
+                "--write-auto-subs",
+                "--sub-langs",
+                "en",
+                "--convert-subs",
+                "srt",
+            ] {
+                args.push(a.into());
+            }
+        }
+    }
+
     args.push(url);
 
     let (mut rx, _child) = app
@@ -323,6 +387,33 @@ async fn download(
     }
 
     if !post {
+        if transcript {
+            let match_name = name.replace("%%", "%");
+            if let Ok(rd) = std::fs::read_dir(&base) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    let fname = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if fname.starts_with(&match_name)
+                        && (fname.ends_with(".srt") || fname.ends_with(".vtt"))
+                    {
+                        if let Ok(srt) = std::fs::read_to_string(&p) {
+                            let _ = std::fs::write(
+                                base.join(format!("{}.txt", match_name)),
+                                srt_to_txt(&srt),
+                            );
+                        }
+                        if !subs {
+                            let _ = std::fs::remove_file(&p);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
         return Ok(base_str);
     }
 
